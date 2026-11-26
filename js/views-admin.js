@@ -83,12 +83,133 @@ function vAdminUsers() {
     </table></div>`);
 }
 
+function fmtHour(h) {
+  const hr = Math.floor(h), min = Math.round((h - hr) * 60);
+  const ampm = hr >= 12 ? 'PM' : 'AM', h12 = hr % 12 || 12;
+  return `${h12}:${String(min).padStart(2, '0')} ${ampm}`;
+}
+
 function vAdminAreas() {
-  return ashell('admin-areas','Manage Common Areas','Baseline capacity and estimated occupancy used by the Common Area Status module.', `
-    <div class="panel tw"><table>
-      <thead><tr><th>Area</th><th>Location</th><th>Capacity</th><th>Estimated occupancy</th><th>Shown to students</th><th>Students preferring</th><th></th></tr></thead>
-      <tbody>${S.areas.map(a=>{const p=areaPct(a),lv=liveActive(a)?a.live.level:level(p);return `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.loc)}</td><td>${a.cap}</td><td>${a.taken} seats (${p}%)</td>
-        <td><span class="badge lvl-${lv}"><i></i>${LV[lv]}${liveActive(a)?' · live':''}</span></td><td>${S.users.filter(u=>u.area===a.name).length}</td>
-        <td><button class="ib" data-act="areaForm" data-id="${a.id}">Edit</button></td></tr>`;}).join('')}</tbody>
-    </table></div>`);
+  const cfg = S.crowdConfig;
+  const evalH = getEvalHour();
+  const evalDay = getEvalDay();
+
+  return ashell('admin-areas', 'Manage Common Areas', 'Configure common areas, classroom timetables, special events, and prediction rules.', `
+
+    <!-- 1. COMMON AREAS STATUS TABLE -->
+    <div class="panel tw" style="margin-bottom:18px">
+      <h3>Common Areas</h3>
+      <table>
+        <thead><tr><th>Area</th><th>Location</th><th>Capacity</th><th>Calculated Prediction</th><th>Student Live Update</th><th></th></tr></thead>
+        <tbody>${S.areas.map(a => {
+          const pred = calcAreaPrediction(a), p = pred.pct, baseLv = level(p), live = liveActive(a);
+          return `<tr>
+            <td><b>${esc(a.name)}</b><div class="hint">Base: ${a.basePct}%</div></td>
+            <td>${esc(a.loc)}</td>
+            <td>${a.cap} seats</td>
+            <td>
+              <div class="row" style="gap:8px"><span class="badge lvl-${baseLv}"><i></i>${LV[baseLv]}</span><b>${p}%</b></div>
+              <div class="hint" style="margin-top:3px">${esc(pred.reason)}</div>
+            </td>
+            <td>
+              ${live
+                ? `<div class="row" style="gap:8px"><span class="badge lvl-${a.live.level}"><i></i>${LV[a.live.level]}</span><span class="hint">${a.live.n} vote${a.live.n>1?'s':''} (${esc(a.live.votes)})</span></div>
+                   <div class="hint" style="margin-top:3px">Reported ${ago(a.live.t)}</div>`
+                : `<span class="hint">No active live report</span>`}
+            </td>
+            <td><button class="ib" data-act="areaForm" data-id="${a.id}">Edit</button></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+
+    <!-- 2. CLASSROOM TIMETABLES (GROUPED BY CLASSROOM, MON-FRI) -->
+    <div class="panel tw" style="margin-bottom:18px">
+      <div class="row between" style="margin-bottom:10px;flex-wrap:wrap;gap:10px">
+        <div>
+          <h3 style="margin:0">Classroom Timetables (Mon – Fri)</h3>
+          <div class="hint">Upload a classroom's weekly schedule or manage its Monday–Friday lessons without cluttering the table.</div>
+        </div>
+        <button class="btn sm" data-act="addClassroom">+ Add Classroom</button>
+      </div>
+      <table>
+        <thead><tr><th>Classroom / Lab</th><th>Block</th><th>Weekly Load (Mon–Fri)</th><th>Last Updated</th><th></th></tr></thead>
+        <tbody>${S.timetables.map(t => {
+          const lessons = t.lessons || [];
+          const activeDays = DAYS_LIST.filter(d => lessons.some(l => l.day === d));
+          return `<tr>
+            <td><b>${esc(t.venue)}</b></td>
+            <td>Block ${esc(t.block)}</td>
+            <td>
+              <b>${lessons.length} lesson${lessons.length === 1 ? '' : 's'}</b>
+              <div class="hint">${activeDays.length ? activeDays.map(d => d.slice(0, 3)).join(', ') : 'No lessons uploaded'}</div>
+            </td>
+            <td class="hint">${ago(t.updatedAt || now())}</td>
+            <td style="white-space:nowrap">
+              <button class="ib" data-act="manageTt" data-id="${t.id}">Upload / Manage Schedule</button>
+              <button class="ib r" data-act="ttRoomDel" data-id="${t.id}">Remove</button>
+            </td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="5" class="hint">No classrooms configured. Click "+ Add Classroom" to begin.</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <!-- 3. SPECIAL EVENTS -->
+    <div class="panel tw" style="margin-bottom:18px">
+      <div class="row between" style="margin-bottom:10px">
+        <div><h3 style="margin:0">Events</h3><div class="hint">Schedule special events that may affect crowd levels in specific areas.</div></div>
+        <button class="btn sm" data-act="evForm">+ Add Event</button>
+      </div>
+      <table>
+        <thead><tr><th>Event Name</th><th>Affected Area</th><th>Time Window</th><th>Crowd Boost</th><th></th></tr></thead>
+        <tbody>${S.events.map(ev => {
+          const ar = S.areas.find(x => x.id === ev.areaId);
+          return `<tr>
+            <td><b>${esc(ev.name)}</b></td>
+            <td>${esc(ar ? ar.name : '—')}</td>
+            <td>${fmtHour(ev.start)} – ${fmtHour(ev.end)}</td>
+            <td>+${ev.extraPct}%</td>
+            <td><button class="ib r" data-act="evDel" data-id="${ev.id}">Remove</button></td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="5" class="hint">No special events scheduled.</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <!-- 4. PREDICTION ENGINE SETTINGS (MOVED BELOW EVENTS) -->
+    <div class="panel">
+      <div class="row between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div>
+          <h3 style="margin:0">Prediction Engine Settings</h3>
+          <div class="hint">Evaluating for: <b>${esc(evalDay)}, ${fmtHour(evalH)}</b> ${(cfg.simHour !== null || cfg.simDay) ? '(Simulated Preview)' : '(Live System Clock)'}</div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <label class="hint" for="simD">Preview Day:</label>
+          <select id="simD" class="mini" style="width:auto;padding:6px 10px" data-act="setSimDay">
+            <option value="" ${!cfg.simDay?'selected':''}>Today (${new Date().toLocaleDateString('en-US',{weekday:'short'})})</option>
+            ${DAYS_LIST.map(d => `<option value="${d}" ${cfg.simDay===d?'selected':''}>${d}</option>`).join('')}
+          </select>
+          <label class="hint" for="simH">Time:</label>
+          <select id="simH" class="mini" style="width:auto;padding:6px 10px" data-act="setSimHour">
+            <option value="" ${cfg.simHour===null?'selected':''}>Real Clock (${fmtHour(new Date().getHours() + new Date().getMinutes()/60)})</option>
+            <option value="8.5" ${cfg.simHour===8.5?'selected':''}>08:30 AM (Breakfast + Pre-Class)</option>
+            <option value="11.0" ${cfg.simHour===11.0?'selected':''}>11:00 AM (Class Change Surge)</option>
+            <option value="13.0" ${cfg.simHour===13.0?'selected':''}>01:00 PM (Lunch Peak)</option>
+            <option value="15.0" ${cfg.simHour===15.0?'selected':''}>03:00 PM (Afternoon Class Gap)</option>
+            <option value="20.5" ${cfg.simHour===20.5?'selected':''}>08:30 PM (Night Quiet / Event Check)</option>
+          </select>
+        </div>
+      </div>
+
+      <form data-form="crowdConfig" class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
+        <div><label class="flabel">Breakfast Start (24h)</label><input class="mini" type="number" step="0.5" min="0" max="23.5" name="breakfastStart" value="${cfg.breakfastStart}" required></div>
+        <div><label class="flabel">Breakfast End (24h)</label><input class="mini" type="number" step="0.5" min="0" max="23.5" name="breakfastEnd" value="${cfg.breakfastEnd}" required></div>
+        <div><label class="flabel">Lunch Start (24h)</label><input class="mini" type="number" step="0.5" min="0" max="23.5" name="lunchStart" value="${cfg.lunchStart}" required></div>
+        <div><label class="flabel">Lunch End (24h)</label><input class="mini" type="number" step="0.5" min="0" max="23.5" name="lunchEnd" value="${cfg.lunchEnd}" required></div>
+        <div><label class="flabel">Night Quiet Start (24h)</label><input class="mini" type="number" step="0.5" min="0" max="23.5" name="nightStart" value="${cfg.nightStart}" required></div>
+        <div><label class="flabel">Night Quiet End (24h)</label><input class="mini" type="number" step="0.5" min="0" max="23.5" name="nightEnd" value="${cfg.nightEnd}" required></div>
+        <div><label class="flabel">Class Surge Window (mins)</label><input class="mini" type="number" min="5" max="90" name="transitionMins" value="${cfg.transitionMins}" required></div>
+        <div style="display:flex;align-items:flex-end"><button class="btn sm" style="width:100%">Save Rules</button></div>
+      </form>
+    </div>
+  `);
 }

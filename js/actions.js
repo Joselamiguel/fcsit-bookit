@@ -140,6 +140,258 @@ const A = {
       ${liveActive(a)?`<label class="row" style="font-size:14px;font-weight:600"><input type="checkbox" name="clearLive"> Clear live student report (${LV[a.live.level]})</label>`:''}
       <button class="btn">Save changes</button><button type="button" class="btn ghost" data-act="close">Cancel</button></form>`);
   },
+  reportArea(d){
+    const a = S.areas.find(x=>x.id===d.id), live = liveActive(a);
+    const wait = reportWait(a.id), waitMin = Math.ceil(wait / M);
+
+    if (wait > 0) {
+      return modal(`<h2>Update Already Submitted</h2>
+        <p style="margin:0 0 8px;font-weight:700;color:var(--blue)">${esc(a.name)} <span class="hint" style="font-weight:500">· ${esc(a.loc)}</span></p>
+        <div class="notice warn" style="margin-bottom:14px">${I.clock}<span>You already reported this area recently. To prevent duplicate updates, you can submit another report in <b>${waitMin} minute${waitMin>1?'s':''}</b>.</span></div>
+        <button class="btn outline" data-act="close">Got it</button>`);
+    }
+
+    modal(`<h2>Report Live Crowd Level</h2>
+      <p style="margin:0 0 4px;font-weight:700;color:var(--blue)">${esc(a.name)} <span class="hint" style="font-weight:500">· ${esc(a.loc)}</span></p>
+      <p class="hint" style="margin:0 0 14px">Your anonymous report is shown alongside the AI prediction. You can update each area once every 10 minutes.</p>
+      ${live ? `<div class="notice good" style="margin-bottom:14px">${I.info}<span>Latest live report: <b>${LV[a.live.level]}</b> (${a.live.votes}, ${ago(a.live.t)})</span></div>` : ''}
+      <label class="flabel">How crowded is ${esc(a.name)} right now?</label>
+      <div class="three" style="margin-top:8px">
+        <button class="lvl-empty" data-act="submitStudentReport" data-id="${a.id}" data-v="empty">Empty</button>
+        <button class="lvl-moderate" data-act="submitStudentReport" data-id="${a.id}" data-v="moderate">Moderate</button>
+        <button class="lvl-packed" data-act="submitStudentReport" data-id="${a.id}" data-v="packed">Packed</button>
+      </div>
+      <button class="btn ghost" data-act="close" style="margin-top:14px">Cancel</button>`);
+  },
+  submitStudentReport(d){
+    const a = S.areas.find(x=>x.id===d.id), opts=['empty','moderate','packed'];
+    if (reportWait(a.id) > 0) {
+      modal('');
+      return toast('Please wait 10 minutes before updating this area again.');
+    }
+    const prevVotes = liveActive(a) && a.live.rawVotes ? a.live.rawVotes : [];
+    const votes = [...prevVotes, d.v];
+    const tally = opts.map(o=>[o,votes.filter(v=>v===o).length]).filter(x=>x[1]);
+    const lv = tally.slice().sort((x,y)=>y[1]-x[1] || (x[0]===d.v?-1:1))[0][0];
+
+    a.live = {
+      level: lv,
+      n: votes.length,
+      rawVotes: votes,
+      votes: tally.map(([o,n])=>`${n} ${LV[o]}`).join(', '),
+      t: now(),
+      exp: now()+30*M
+    };
+    S.reportCooldowns[`${S.user.id}_${a.id}`] = now();
+    log(S.user.name.split(' ')[0], `Reported ${a.name} as ${LV[d.v]}`, 'LIVE-CROWD');
+    modal('');
+    toast(`Vote recorded! You can update ${a.name} again in 10 minutes.`);
+    rerender();
+  },
+  setSimHour(d, el) {
+    S.crowdConfig.simHour = el.value === '' ? null : Number(el.value);
+    rerender();
+  },
+  areaForm(d) {
+    const a = S.areas.find(x => x.id === d.id);
+    const pred = calcAreaPrediction(a), live = liveActive(a);
+    modal(`<h2>Edit ${esc(a.name)}</h2>
+      <div class="notice" style="margin:10px 0 12px">
+        ${I.info}
+        <span>Current Calculated: <b>${pred.pct}% (${LV[level(pred.pct)]})</b> · Live Report: <b>${live ? `${LV[a.live.level]} (${a.live.votes})` : 'None'}</b></span>
+      </div>
+      <form data-form="area" data-id="${a.id}" class="stack">
+        <div><label class="flabel">Location</label><input class="mini" name="loc" value="${esc(a.loc)}" required></div>
+        <div class="grid2">
+          <div><label class="flabel">Seat capacity</label><input class="mini" name="cap" type="number" min="1" value="${a.cap}" required></div>
+          <div><label class="flabel">Default base occupancy (%)</label><input class="mini" name="basePct" type="number" min="0" max="100" value="${a.basePct}" required></div>
+        </div>
+        ${live ? `<label class="row" style="font-size:14px;font-weight:600"><input type="checkbox" name="clearLive"> Clear active student live report (${LV[a.live.level]})</label>` : ''}
+        <button class="btn">Save changes</button>
+        <button type="button" class="btn ghost" data-act="close">Cancel</button>
+      </form>`);
+  },
+  setSimDay(d, el) {
+    S.crowdConfig.simDay = el.value === '' ? null : el.value;
+    rerender();
+  },
+  setSimHour(d, el) {
+    S.crowdConfig.simHour = el.value === '' ? null : Number(el.value);
+    rerender();
+  },
+  addClassroom() {
+    modal(`<h2>Add Classroom / Lab</h2>
+      <form data-form="addClassroom" class="stack" style="margin-top:12px">
+        <div><label class="flabel">Classroom / Lab Name</label><input class="mini" name="venue" placeholder="e.g. Dewan Kuliah 3 (DK3) or Makmal Mikro 7" required></div>
+        <div><label class="flabel">Block</label><input class="mini" name="block" value="B" maxlength="3" required></div>
+        <button class="btn">Create Classroom</button>
+        <button type="button" class="btn ghost" data-act="close">Cancel</button>
+      </form>`);
+  },
+  ttRoomDel(d) {
+    S.timetables = S.timetables.filter(x => x.id !== d.id);
+    log('Admin', 'Removed classroom timetable', 'TIMETABLE');
+    toast('Classroom removed.');
+    rerender();
+  },
+  manageTt(d) {
+    const roomTt = S.timetables.find(x => x.id === d.id);
+    if (!roomTt) return;
+    const activeDay = d.day || 'All';
+    const lessons = (roomTt.lessons || [])
+      .filter(l => activeDay === 'All' || l.day === activeDay)
+      .sort((a, b) => DAYS_LIST.indexOf(a.day) - DAYS_LIST.indexOf(b.day) || a.start - b.start);
+
+    modal(`<h2>${esc(roomTt.venue)} · Timetable</h2>
+      <p class="hint" style="margin:0 0 12px">Block ${esc(roomTt.block)} · Monday to Friday weekly class schedule</p>
+
+      <!-- Upload CSV / JSON Timetable File -->
+      <div class="card soft" style="padding:12px;margin-bottom:14px;background:#F8F9FD">
+        <div class="row between" style="margin-bottom:6px">
+          <b style="font-size:13px;color:var(--blue)">Upload Timetable File (CSV / JSON)</b>
+          <button type="button" class="ib" style="padding:3px 8px;font-size:11.5px" data-act="dlSampleCsv" data-id="${roomTt.id}">Download Sample CSV</button>
+        </div>
+        <div class="hint" style="margin-bottom:8px">Columns: <code>day,start,end,course,students</code> (e.g. <code>Monday,9,11,WIA2001 Database,120</code>)</div>
+        <input type="file" id="ttFile" accept=".csv,.json,.txt" class="mini" style="padding:7px;font-size:13px">
+        <div class="row between" style="margin-top:8px">
+          <label class="row" style="font-size:12.5px;font-weight:600"><input type="checkbox" id="ttReplace" checked> Replace existing Mon–Fri lessons</label>
+          <button type="button" class="btn sm" style="padding:7px 14px;font-size:13px" data-act="uploadTtFile" data-id="${roomTt.id}">Upload File</button>
+        </div>
+      </div>
+
+      <!-- Day Filter Tabs (All, Mon - Fri) -->
+      <div class="filters" style="margin-bottom:10px">
+        ${['All', ...DAYS_LIST].map(day => `<button type="button" class="chip ${activeDay===day?'on':''}" style="padding:5px 9px;font-size:12px" data-act="manageTt" data-id="${roomTt.id}" data-day="${day}">${day==='All'?'All Days':day.slice(0,3)}</button>`).join('')}
+      </div>
+
+      <!-- Lessons List -->
+      <div style="max-height:210px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px;margin-bottom:14px">
+        ${lessons.length ? lessons.map(l => `
+          <div class="row between" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13px">
+            <div>
+              <b>${esc(l.day)}</b> · ${fmtHour(l.start)} – ${fmtHour(l.end)}
+              <div class="hint">${esc(l.course || 'Class Session')} · ${l.students} students</div>
+            </div>
+            <button type="button" class="ib r" style="padding:4px 8px;font-size:12px" data-act="delLesson" data-id="${roomTt.id}" data-lid="${l.id}" data-day="${activeDay}">Delete</button>
+          </div>`).join('')
+        : `<div class="hint center" style="padding:16px">No lessons scheduled for ${activeDay === 'All' ? 'this week' : activeDay}.</div>`}
+      </div>
+
+      <!-- Quick Add Single Lesson -->
+      <form data-form="addLesson" data-id="${roomTt.id}" data-day="${activeDay}" class="stack" style="border-top:1.5px solid var(--line);padding-top:12px">
+        <b style="font-size:13px">Add Single Lesson</b>
+        <div class="grid2">
+          <select class="mini" name="day">${DAYS_LIST.map(day => `<option value="${day}" ${activeDay===day?'selected':''}>${day}</option>`).join('')}</select>
+          <input class="mini" name="course" placeholder="Course (e.g. WIA2006)" required>
+        </div>
+        <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
+          <input class="mini" type="number" step="0.5" min="7" max="22" name="start" placeholder="Start (9)" required>
+          <input class="mini" type="number" step="0.5" min="8" max="23" name="end" placeholder="End (11)" required>
+          <input class="mini" type="number" min="5" max="500" name="students" placeholder="Pax (40)" required>
+        </div>
+        <div class="row" style="gap:8px">
+          <button class="btn sm" style="flex:1">+ Add Lesson</button>
+          <button type="button" class="btn outline sm" data-act="close">Done</button>
+        </div>
+      </form>`);
+  },
+  delLesson(d) {
+    const roomTt = S.timetables.find(x => x.id === d.id);
+    roomTt.lessons = roomTt.lessons.filter(l => l.id !== d.lid);
+    roomTt.updatedAt = now();
+    rerender();
+    A.manageTt({ id: d.id, day: d.day });
+  },
+  dlSampleCsv(d) {
+    const roomTt = S.timetables.find(x => x.id === d.id);
+    const csv = [
+      'day,start,end,course,students',
+      'Monday,9,11,WIA2001 Database,120',
+      'Tuesday,10,12,WIA1002 Data Structures,115',
+      'Wednesday,14,16,WIA2006 Systems Analysis,110',
+      'Thursday,11,13,WIA1005 Computer Networks,120',
+      'Friday,9,11,WIX2002 Project Management,95'
+    ].join('\n');
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    a.download = `${(roomTt?.venue || 'classroom').replace(/\s+/g, '_')}_timetable.csv`;
+    a.click();
+  },
+  uploadTtFile(d) {
+    const fileInput = document.getElementById('ttFile');
+    const file = fileInput?.files?.[0];
+    if (!file) return toast('Please choose a CSV or JSON timetable file first.');
+    const replace = document.getElementById('ttReplace')?.checked;
+    const roomTt = S.timetables.find(x => x.id === d.id);
+
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const text = String(ev.target.result || '').trim();
+        let parsed = [];
+        if (file.name.endsWith('.json')) {
+          const arr = JSON.parse(text);
+          parsed = arr.map((item, idx) => ({
+            id: 'l' + Date.now() + idx,
+            day: DAYS_LIST.find(x => x.toLowerCase() === String(item.day).trim().toLowerCase()) || 'Monday',
+            start: Number(item.start),
+            end: Number(item.end),
+            course: String(item.course || 'Scheduled Class').trim(),
+            students: Math.max(1, Number(item.students) || 40)
+          }));
+        } else {
+          // Parse CSV lines (skip header if present)
+          const lines = text.split(/\r?\n/).filter(Boolean);
+          lines.forEach((line, idx) => {
+            const parts = line.split(',').map(s => s.trim());
+            if (idx === 0 && isNaN(Number(parts[1]))) return; // skip header row
+            const dayMatch = DAYS_LIST.find(x => x.toLowerCase().startsWith(parts[0].toLowerCase().slice(0, 3)));
+            if (dayMatch && !isNaN(Number(parts[1])) && !isNaN(Number(parts[2]))) {
+              parsed.push({
+                id: 'l' + Date.now() + idx,
+                day: dayMatch,
+                start: Number(parts[1]),
+                end: Number(parts[2]),
+                course: parts[3] || 'Scheduled Class',
+                students: Math.max(1, Number(parts[4]) || 40)
+              });
+            }
+          });
+        }
+        if (!parsed.length) return toast('No valid Monday–Friday lessons found in file.');
+        roomTt.lessons = replace ? parsed : [...(roomTt.lessons || []), ...parsed];
+        roomTt.updatedAt = now();
+        log('Admin', `Uploaded ${parsed.length} lessons for ${roomTt.venue}`, 'TIMETABLE');
+        toast(`Uploaded ${parsed.length} lessons to ${roomTt.venue}.`);
+        rerender();
+        A.manageTt({ id: d.id, day: 'All' });
+      } catch (err) {
+        toast('Could not parse file. Please check CSV/JSON format.');
+      }
+    };
+    reader.readAsText(file);
+  },
+  evForm() {
+    modal(`<h2>Add Special Event</h2>
+      <form data-form="event" class="stack" style="margin-top:12px">
+        <div><label class="flabel">Event Name</label><input class="mini" name="name" placeholder="e.g. Hackathon Night / Club AGM" required></div>
+        <div><label class="flabel">Affected Common Area</label>
+          <select class="mini" name="areaId">${S.areas.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></div>
+        <div class="grid2">
+          <div><label class="flabel">Start Hour (24h)</label><input class="mini" name="start" type="number" step="0.5" min="0" max="23.5" value="19" required></div>
+          <div><label class="flabel">End Hour (24h)</label><input class="mini" name="end" type="number" step="0.5" min="0.5" max="24" value="23" required></div>
+        </div>
+        <div><label class="flabel">Crowd Percentage Boost (+%)</label><input class="mini" name="extraPct" type="number" min="10" max="90" value="45" required></div>
+        <button class="btn">Add Event</button>
+        <button type="button" class="btn ghost" data-act="close">Cancel</button>
+      </form>`);
+  },
+  evDel(d) {
+    S.events = S.events.filter(x => x.id !== d.id);
+    log('Admin', 'Removed special event', 'EVENT');
+    toast('Event removed.');
+    rerender();
+  },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -191,9 +443,80 @@ document.addEventListener('submit', e => {
     else { S.rooms.push({id:'r'+Date.now(),...data}); log('Admin',`Added room ${data.name}`,'—'); }
     modal(''); toast(id?'Room updated.':'Room added.'); rerender();
   }
-  if (kind==='area') {
-    const a=S.areas.find(x=>x.id===f.dataset.id);
-    a.loc=v.loc; a.cap=Math.max(1,+v.cap); a.taken=Math.min(a.cap,Math.max(0,+v.taken)); a.upd=now(); if (v.clearLive) a.live=null;
-    log('Admin',`Updated common area ${a.name}`,'—'); modal(''); toast('Common area updated.'); rerender();
+  if (kind === 'area') {
+    const a = S.areas.find(x => x.id === f.dataset.id);
+    a.loc = v.loc;
+    a.cap = Math.max(1, +v.cap);
+    a.basePct = Math.min(100, Math.max(0, +v.basePct));
+    if (v.clearLive) a.live = null;
+    log('Admin', `Updated common area ${a.name}`, 'AREA');
+    modal(''); toast('Common area settings updated.'); rerender();
+  }
+  if (kind === 'crowdConfig') {
+    Object.assign(S.crowdConfig, {
+      breakfastStart: +v.breakfastStart,
+      breakfastEnd: +v.breakfastEnd,
+      lunchStart: +v.lunchStart,
+      lunchEnd: +v.lunchEnd,
+      nightStart: +v.nightStart,
+      nightEnd: +v.nightEnd,
+      transitionMins: +v.transitionMins
+    });
+    log('Admin', 'Updated crowd prediction time rules', 'CONFIG');
+    toast('Prediction rules saved.'); rerender();
+  }
+  if (kind === 'timetable') {
+    const id = f.dataset.id;
+    const item = {
+      venue: v.venue.trim(),
+      block: v.block.trim().toUpperCase(),
+      day: 'Weekday',
+      start: +v.start,
+      end: +v.end,
+      students: Math.max(1, +v.students)
+    };
+    if (id) Object.assign(S.timetables.find(x => x.id === id), item);
+    else S.timetables.push({ id: 'tt' + Date.now(), ...item });
+    log('Admin', `${id ? 'Updated' : 'Added'} timetable: ${item.venue}`, 'TIMETABLE');
+    modal(''); toast(id ? 'Timetable updated.' : 'Timetable added.'); rerender();
+  }
+  if (kind === 'event') {
+    S.events.push({
+      id: 'ev' + Date.now(),
+      name: v.name.trim(),
+      areaId: v.areaId,
+      start: +v.start,
+      end: +v.end,
+      extraPct: +v.extraPct
+    });
+    log('Admin', `Added special event: ${v.name.trim()}`, 'EVENT');
+    modal(''); toast('Special event added.'); rerender();
+  }
+  if (kind === 'addClassroom') {
+    S.timetables.push({
+      id: 'tt_' + Date.now(),
+      venue: v.venue.trim(),
+      block: v.block.trim().toUpperCase(),
+      updatedAt: now(),
+      lessons: []
+    });
+    log('Admin', `Added classroom ${v.venue.trim()}`, 'TIMETABLE');
+    modal(''); toast('Classroom added. Click "Upload / Manage Schedule" to add lessons.'); rerender();
+  }
+  if (kind === 'addLesson') {
+    const roomTt = S.timetables.find(x => x.id === f.dataset.id);
+    roomTt.lessons.push({
+      id: 'l' + Date.now(),
+      day: v.day,
+      start: +v.start,
+      end: +v.end,
+      course: v.course.trim(),
+      students: Math.max(1, +v.students)
+    });
+    roomTt.updatedAt = now();
+    log('Admin', `Added ${v.day} lesson to ${roomTt.venue}`, 'TIMETABLE');
+    toast('Lesson added.');
+    rerender();
+    A.manageTt({ id: f.dataset.id, day: f.dataset.day });
   }
 });
