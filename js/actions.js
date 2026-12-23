@@ -5,6 +5,7 @@ const A = {
   closeModalBg(d, el, e){ if (e.target === el) modal(''); },
   close(){ modal(''); },
   toggleAdmin(d,el,e){ e.preventDefault(); S.flow.adminLogin = !S.flow.adminLogin; S.flow.okMsg=''; S.flow.prefill=''; render(); },
+  toggleSide(){ S.sideOpen = !S.sideOpen; rerender(); },
   logout(d,el,e){ e.preventDefault(); S.user=null; S.flow={}; S.editProfile=false; go('login'); },
   regChip(d,el){ const r = S.flow.reg = S.flow.reg || {free:[]}; r.free = r.free.includes(d.v) ? r.free.filter(x=>x!==d.v) : [...r.free,d.v]; el.classList.toggle('on'); },
   freeChip(d,el){ const f=S.draftFree; S.draftFree = f.includes(d.v)?f.filter(x=>x!==d.v):[...f,d.v]; el.classList.toggle('on'); },
@@ -391,6 +392,28 @@ const A = {
     log('Admin', 'Removed special event', 'EVENT');
     toast('Event removed.');
     rerender();
+  },
+  userDelAsk(d){
+    const u = userById(d.id);
+    if (!u || u.role === 'admin') return;
+    const n = S.bookings.filter(b => b.userId === u.id && ACTIVE.includes(b.status)).length;
+    modal(`<h2>Remove ${esc(u.name)}?</h2>
+      <p class="hint">${esc(u.matric)} · ${n ? `<b>${n} active booking${n>1?'s':''}</b> for this student will be cancelled. ` : ''}This cannot be undone.</p>
+      <div class="stack" style="margin-top:16px">
+        <button class="btn danger" data-act="userDel" data-id="${u.id}">Remove user</button>
+        <button class="btn outline" data-act="close">Keep user</button>
+      </div>`);
+  },
+  userDel(d){
+    const u = userById(d.id);
+    if (!u || u.role === 'admin') return;
+    S.bookings.filter(b => b.userId === u.id && ACTIVE.includes(b.status)).forEach(b => {
+      b.status = 'cancelled';
+      log('Admin', 'Cancelled (user removed)', b.ref);
+    });
+    S.users = S.users.filter(x => x.id !== u.id);
+    log('Admin', `Removed user ${u.name} (${u.matric})`, '—');
+    modal(''); toast(`${u.name} removed.`); rerender();
   },
 };
 document.addEventListener('click', e => {

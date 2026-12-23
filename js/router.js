@@ -2,7 +2,7 @@
    ROUTER
    ========================================================= */
 const STUDENT = {home:vHome,book:vBook,rooms:vRooms,slot:vSlot,layout:vLayout,summary:vSummary,confirmed:vConfirmed,areas:vAreas,bookings:vBookings,profile:vProfile};
-const ADMIN = {'admin':vAdmin,'admin-rooms':vAdminRooms,'admin-bookings':vAdminBookings,'admin-logs':vAdminLogs,'admin-users':vAdminUsers,'admin-areas':vAdminAreas};
+const ADMIN = {'admin':vAdmin,'admin-rooms':vAdminRooms,'admin-bookings':vAdminBookings,'admin-users':vAdminUsers,'admin-areas':vAdminAreas};
 function render() {
   applyRules();
   let r = location.hash.slice(1);

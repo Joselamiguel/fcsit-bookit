@@ -4,6 +4,7 @@ const FREE_TIMES = ['Morning (8–12)','Afternoon (12–4)','Evening (4–8)','W
 const DAYS_LIST = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const S = {
   user:null, route:'', flow:{}, tab:'upcoming', adminFilter:'all', logQ:'', editProfile:false, refN:1043,
+  sideOpen: false,
   reportCooldowns:{},
   users:[
     {id:'u1',role:'student',name:'Siti Aisyah binti Rahman',matric:'U2100123',email:'student@siswa.um.edu.my',password:'bookit123',area:'Open Study Area',free:['Afternoon (12–4)','Evening (4–8)']},
@@ -113,7 +114,7 @@ const S = {
   ],
 
   events: [
-    { id: 'ev1', name: 'UM Hackathon Night Hacking', areaId: 'a1', start: 19, end: 23, extraPct: 45 }
+    { id: 'ev1', name: 'UM Hackathon', areaId: 'a1', start: 19, end: 23, extraPct: 45 }
   ],
 };
 const room = id => S.rooms.find(r => r.id === id);
