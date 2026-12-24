@@ -1,15 +1,35 @@
 /* =========================================================
    ADMIN VIEWS
    ========================================================= */
-const ANAV = [['admin','Dashboard',I.grid],['admin-users','Manage Users',I.users],['admin-rooms','Manage Rooms',I.door],['admin-bookings','Manage Bookings',I.book],['admin-logs','Reservation Logs',I.log],['admin-areas','Manage Common Areas',I.bars.replace('<svg','<svg width="20" height="20"')]];
+const ANAV = [['admin','Dashboard',I.grid],['admin-users','Manage Users',I.users],['admin-rooms','Manage Rooms',I.door],['admin-bookings','Manage Bookings',I.book],['admin-areas','Manage Common Areas',I.bars.replace('<svg','<svg width="20" height="20"')]];
 function ashell(route, title, sub, body, action='') {
   const nav = ANAV.map(([id,l,ic])=>`<a href="#${id}" class="${route===id?'on':''}">${ic}${l}</a>`).join('');
-  return `<div class="admin">
-    <aside class="side"><div class="brand"><b>F</b><div>FCSIT BookIt<small>Administrator</small></div></div>${nav}
-      <a href="#" class="out" data-act="logout">${I.out}Log out</a></aside>
+  const openBtn = S.sideOpen
+    ? ''
+    : `<button type="button" class="side-open" data-act="toggleSide" aria-label="Open menu" title="Open navigation">☰</button>`;
+
+  return `<div class="admin ${S.sideOpen?'':'collapsed'}">
+    <aside class="side">
+      <div class="brand">
+        <b>F</b>
+        <div>FCSIT BookIt<small>Administrator</small></div>
+        <button type="button" class="side-close" data-act="toggleSide" aria-label="Close menu" title="Collapse navigation">«</button>
+      </div>
+      ${nav}
+      <a href="#" class="out" data-act="logout">${I.out}Log out</a>
+    </aside>
     <div style="min-width:0">
       <div class="atop"><div class="brand"><span>FCSIT BookIt · Admin</span><a href="#" data-act="logout" style="color:#fff;font:600 13px Inter">Log out</a></div><nav>${ANAV.map(([id,l])=>`<a href="#${id}" class="${route===id?'on':''}">${l}</a>`).join('')}</nav></div>
-      <div class="amain"><div class="ah"><div><h1>${title}</h1><p>${sub}</p></div>${action}</div>${body}</div>
+      <div class="amain">
+        <div class="ah">
+          <div class="row" style="align-items:flex-start;gap:12px">
+            ${openBtn}
+            <div><h1>${title}</h1><p>${sub}</p></div>
+          </div>
+          ${action}
+        </div>
+        ${body}
+      </div>
     </div></div>`;
 }
 const studentName = id => esc(userById(id)?.name || '—');
@@ -28,7 +48,7 @@ function vAdmin() {
     </div>
     <div class="qnav">${ANAV.slice(1).map(([id,l,ic])=>`<a href="#${id}">${ic}${l}</a>`).join('')}</div>
     <div class="grid2" style="grid-template-columns:1.4fr 1fr">
-      <div class="panel"><div class="row between"><h3>Recent Booking Activities</h3><a href="#admin-logs" style="font-weight:600;font-size:13px">View all logs</a></div>
+      <div class="panel"><div class="row between"><h3>Recent Booking Activities</h3></div>
         ${S.logs.slice(0,7).map(l=>`<div class="act"><span class="dot">${l.actor==='System'?I.clock.replace('22','18').replace('22','18'):I.book.replace('20','18').replace('20','18')}</span><div><b>${esc(l.actor)}</b> · ${esc(l.action)}<div class="hint">${l.ref} · ${ago(l.t)}</div></div></div>`).join('')}
       </div>
       <div class="panel"><h3>Bookings by status</h3>
@@ -78,17 +98,109 @@ function vAdminUsers() {
   const st = S.users.filter(u=>u.role==='student');
   return ashell('admin-users','Manage Users','Registered students and their study preferences.', `
     <div class="panel tw"><table>
-      <thead><tr><th>Name</th><th>Matric no.</th><th>Email</th><th>Preferred area</th><th>Usual free time</th><th>Bookings</th></tr></thead>
-      <tbody>${st.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.matric)}</td><td>${esc(u.email)}</td><td>${esc(u.area)}</td><td class="hint">${esc((u.free||[]).join(', ')||'—')}</td><td>${S.bookings.filter(b=>b.userId===u.id).length}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Name</th><th>Matric no.</th><th>Email</th><th>Preferred area</th><th>Usual free time</th><th>Bookings</th><th></th></tr></thead>
+      <tbody>${st.map(u=>`<tr>
+        <td><b>${esc(u.name)}</b></td>
+        <td>${esc(u.matric)}</td>
+        <td>${esc(u.email)}</td>
+        <td>${esc(u.area)}</td>
+        <td class="hint">${esc((u.free||[]).join(', ')||'—')}</td>
+        <td>${S.bookings.filter(b=>b.userId===u.id).length}</td>
+        <td style="white-space:nowrap"><button class="ib r" data-act="userDelAsk" data-id="${u.id}">Remove</button></td>
+      </tr>`).join('') || '<tr><td colspan="7" class="hint">No registered students.</td></tr>'}</tbody>
     </table></div>`);
 }
 
+function fmtHour(h) {
+  const hr = Math.floor(h), min = Math.round((h - hr) * 60);
+  const ampm = hr >= 12 ? 'PM' : 'AM', h12 = hr % 12 || 12;
+  return `${h12}:${String(min).padStart(2, '0')} ${ampm}`;
+}
+
 function vAdminAreas() {
-  return ashell('admin-areas','Manage Common Areas','Baseline capacity and estimated occupancy used by the Common Area Status module.', `
-    <div class="panel tw"><table>
-      <thead><tr><th>Area</th><th>Location</th><th>Capacity</th><th>Estimated occupancy</th><th>Shown to students</th><th>Students preferring</th><th></th></tr></thead>
-      <tbody>${S.areas.map(a=>{const p=areaPct(a),lv=liveActive(a)?a.live.level:level(p);return `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.loc)}</td><td>${a.cap}</td><td>${a.taken} seats (${p}%)</td>
-        <td><span class="badge lvl-${lv}"><i></i>${LV[lv]}${liveActive(a)?' · live':''}</span></td><td>${S.users.filter(u=>u.area===a.name).length}</td>
-        <td><button class="ib" data-act="areaForm" data-id="${a.id}">Edit</button></td></tr>`;}).join('')}</tbody>
-    </table></div>`);
+  const cfg = S.crowdConfig;
+  const evalH = getEvalHour();
+  const evalDay = getEvalDay();
+
+  return ashell('admin-areas', 'Manage Common Areas', 'Configure common areas, classroom timetables, special events, and prediction rules.', `
+
+    <!-- 1. COMMON AREAS STATUS TABLE -->
+    <div class="panel tw" style="margin-bottom:18px">
+      <h3>Common Areas</h3>
+      <table>
+        <thead><tr><th>Area</th><th>Location</th><th>Capacity</th><th>Calculated Prediction</th><th>Student Live Update</th><th></th></tr></thead>
+        <tbody>${S.areas.map(a => {
+          const pred = calcAreaPrediction(a), p = pred.pct, baseLv = level(p), live = liveActive(a);
+          return `<tr>
+            <td><b>${esc(a.name)}</b><div class="hint">Base: ${a.basePct}%</div></td>
+            <td>${esc(a.loc)}</td>
+            <td>${a.cap} seats</td>
+            <td>
+              <div class="row" style="gap:8px"><span class="badge lvl-${baseLv}"><i></i>${LV[baseLv]}</span><b>${p}%</b></div>
+              <div class="hint" style="margin-top:3px">${esc(pred.reason)}</div>
+            </td>
+            <td>
+              ${live
+                ? `<div class="row" style="gap:8px"><span class="badge lvl-${a.live.level}"><i></i>${LV[a.live.level]}</span><span class="hint">${a.live.n} vote${a.live.n>1?'s':''} (${esc(a.live.votes)})</span></div>
+                   <div class="hint" style="margin-top:3px">Reported ${ago(a.live.t)}</div>`
+                : `<span class="hint">No active live report</span>`}
+            </td>
+            <td><button class="ib" data-act="areaForm" data-id="${a.id}">Edit</button></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+
+    <!-- 2. CLASSROOM TIMETABLES (GROUPED BY CLASSROOM, MON-FRI) -->
+    <div class="panel tw" style="margin-bottom:18px">
+      <div class="row between" style="margin-bottom:10px;flex-wrap:wrap;gap:10px">
+        <div>
+          <h3 style="margin:0">Classroom Timetables (Mon – Fri)</h3>
+          <div class="hint">Upload a classroom's weekly schedule or manage its Monday–Friday lessons without cluttering the table.</div>
+        </div>
+        <button class="btn sm" data-act="addClassroom">+ Add Classroom</button>
+      </div>
+      <table>
+        <thead><tr><th>Classroom / Lab</th><th>Block</th><th>Weekly Load (Mon–Fri)</th><th>Last Updated</th><th></th></tr></thead>
+        <tbody>${S.timetables.map(t => {
+          const lessons = t.lessons || [];
+          const activeDays = DAYS_LIST.filter(d => lessons.some(l => l.day === d));
+          return `<tr>
+            <td><b>${esc(t.venue)}</b></td>
+            <td>Block ${esc(t.block)}</td>
+            <td>
+              <b>${lessons.length} lesson${lessons.length === 1 ? '' : 's'}</b>
+              <div class="hint">${activeDays.length ? activeDays.map(d => d.slice(0, 3)).join(', ') : 'No lessons uploaded'}</div>
+            </td>
+            <td class="hint">${ago(t.updatedAt || now())}</td>
+            <td style="white-space:nowrap">
+              <button class="ib" data-act="manageTt" data-id="${t.id}">Upload / Manage Schedule</button>
+              <button class="ib r" data-act="ttRoomDel" data-id="${t.id}">Remove</button>
+            </td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="5" class="hint">No classrooms configured. Click "+ Add Classroom" to begin.</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <!-- 3. SPECIAL EVENTS -->
+    <div class="panel tw" style="margin-bottom:18px">
+      <div class="row between" style="margin-bottom:10px">
+        <div><h3 style="margin:0">Events</h3><div class="hint">Schedule special events that may affect crowd levels in specific areas.</div></div>
+        <button class="btn sm" data-act="evForm">+ Add Event</button>
+      </div>
+      <table>
+        <thead><tr><th>Event Name</th><th>Affected Area</th><th>Time Window</th><th>Crowd Boost</th><th></th></tr></thead>
+        <tbody>${S.events.map(ev => {
+          const ar = S.areas.find(x => x.id === ev.areaId);
+          return `<tr>
+            <td><b>${esc(ev.name)}</b></td>
+            <td>${esc(ar ? ar.name : '—')}</td>
+            <td>${fmtHour(ev.start)} – ${fmtHour(ev.end)}</td>
+            <td>+${ev.extraPct}%</td>
+            <td><button class="ib r" data-act="evDel" data-id="${ev.id}">Remove</button></td>
+          </tr>`;
+        }).join('') || '<tr><td colspan="5" class="hint">No special events scheduled.</td></tr>'}</tbody>
+      </table>
+    </div>
+  `);
 }

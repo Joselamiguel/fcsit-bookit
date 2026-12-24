@@ -26,11 +26,13 @@ function sessionCard(b) {
 }
 
 function feedCard(a) {
-  const live = liveActive(a), lv = live ? a.live.level : level(areaPct(a));
+  const p = areaPct(a), live = liveActive(a), lv = live ? a.live.level : level(p);
   return `<div class="feed lvl-${lv}">
     <div class="nm"><i></i>${esc(a.name)}</div>
-    <div class="tag">${live ? `<span class="livetag">● Live report</span> from on-site students` : `<span class="est">Estimated crowd level</span>`}</div>
-    <div class="pct">*${live ? LV[lv].toUpperCase() : areaPct(a)+'% FULL'}</div>
+    <div class="tag">${live
+      ? `<span class="livetag">● Live: ${LV[a.live.level]}</span> from on-site students`
+      : `<span class="est">Estimated crowd level</span>`}</div>
+    <div class="pct">*${p}% FULL</div>
   </div>`;
 }
 
@@ -219,33 +221,43 @@ function vConfirmed() {
 }
 
 function areaCard(a) {
-  const p = areaPct(a), live = liveActive(a), lv = live ? a.live.level : level(p);
-  return `<div class="area lvl-${lv}">
-    <div class="row between" style="align-items:flex-start">
-      <div><div style="font:800 18px var(--fd)">${esc(a.name)}</div><div class="hint">${esc(a.loc)}</div></div>
+  const pred = calcAreaPrediction(a);
+  const p = pred.pct, live = liveActive(a), lv = live ? a.live.level : level(p);
+  const wait = reportWait(a.id), waitMin = Math.ceil(wait / M);
+  return `<button type="button" class="area area-btn lvl-${lv} ${wait?'cooldown':''}" data-act="reportArea" data-id="${a.id}" aria-label="Crowd status for ${esc(a.name)}">
+    <div class="row between" style="align-items:flex-start;width:100%">
+      <div style="text-align:left"><div style="font:800 18px var(--fd)">${esc(a.name)}</div><div class="hint">${esc(a.loc)}</div></div>
       <span class="badge"><i></i>${LV[lv]}</span>
     </div>
+
+    <div class="row" style="margin-top:14px;align-items:baseline;gap:6px"><span class="pct">${p}%</span><span class="hint">full</span></div>
+    <div class="track" style="width:100%"><b style="width:${p}%"></b></div>
+
     ${live ? `
-      <div style="margin-top:14px" class="row"><span class="pct" style="font-size:34px">${LV[lv]}</span></div>
-      <div style="margin-top:10px" class="row"><span class="livetag">● Live report</span><span class="hint">${a.live.n} on-site responses · ${a.live.votes}</span></div>
-      <div class="hint" style="margin-top:8px">Reported ${ago(a.live.t)} · shown until ${fT(a.live.exp)} (30 min)</div>`
-    : `
-      <div class="row" style="margin-top:14px;align-items:baseline;gap:6px"><span class="pct">${p}%</span><span class="hint">full</span></div>
-      <div class="track"><b style="width:${p}%"></b></div>
-      <div class="row between"><span class="est">${I.info.replace('width="18" height="18"','width="12" height="12"')} Estimated crowd level</span><span class="hint">Updated ${ago(a.upd)}</span></div>`}
-  </div>`;
+      <div class="live-strip">
+        <span class="livetag">● Live: ${LV[a.live.level]}</span>
+        <span class="hint">${a.live.n} student report${a.live.n>1?'s':''} (${a.live.votes}) · ${ago(a.live.t)}</span>
+      </div>` : ''}
+
+    <div class="row between" style="width:100%;margin-top:8px">
+      <span class="est">${I.info.replace('width="18" height="18"','width="12" height="12"')} ${esc(pred.reason)}</span>
+      ${wait > 0
+        ? `<span class="cd-hint">Next update in ${waitMin} min</span>`
+        : `<span class="tap-hint">Tap to report live →</span>`}
+    </div>
+  </button>`;
 }
 
 function vAreas() {
   return shell(`
     <h1 class="title">Common Areas</h1>
-    <p class="subtitle">Check how busy a space is before you walk across buildings.</p>
+    <p class="subtitle">Tap any area to report its live crowd level, or request an update from nearby students.</p>
     <div class="legend"><span class="badge lvl-quiet"><i></i>Quiet &lt;40%</span><span class="badge lvl-moderate"><i></i>Moderate 40–70%</span><span class="badge lvl-busy"><i></i>Busy &gt;70%</span></div>
     <div class="card" style="margin-bottom:16px">
-      <div style="font:800 18px var(--fd);margin-bottom:4px">Need a fresher reading?</div>
+      <div style="font:800 18px var(--fd);margin-bottom:4px">Not at the building right now?</div>
       <p style="margin:0 0 12px;font-size:14px;color:#1d2340">Request a live crowd update from students currently checked in at FCSIT.</p>
       <button class="btn sm" style="width:100%" data-act="reqLive">${I.bell} Request Live Status</button>
-      <p class="hint" style="margin:10px 0 0">Crowd levels are <b>estimates</b> from bookings and student reports — the system does not perform an exact physical headcount.</p>
+      <p class="hint" style="margin:10px 0 0">Baseline percentages come from <b>AI timetable predictions</b> and room bookings; student live reports override them for 30 minutes.</p>
     </div>
     <div class="stack">${S.areas.map(areaCard).join('')}</div>
   `, 'areas');

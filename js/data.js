@@ -1,8 +1,11 @@
 /* ---------- data ---------- */
-const AREAS_LIST = ['Student Lounge','Faculty Cafe','Open Study Area','Level 3 Foyer'];
+const AREAS_LIST = ['Student Lounge','Open Study Area (Block B)','Open Study Area (Block A)','Faculty Cafe'];
 const FREE_TIMES = ['Morning (8–12)','Afternoon (12–4)','Evening (4–8)','Weekends'];
+const DAYS_LIST = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const S = {
   user:null, route:'', flow:{}, tab:'upcoming', adminFilter:'all', logQ:'', editProfile:false, refN:1043,
+  sideOpen: false,
+  reportCooldowns:{},
   users:[
     {id:'u1',role:'student',name:'Siti Aisyah binti Rahman',matric:'U2100123',email:'student@siswa.um.edu.my',password:'bookit123',area:'Open Study Area',free:['Afternoon (12–4)','Evening (4–8)']},
     {id:'u2',role:'student',name:'Lim Wei Jie',matric:'U2100456',email:'weijie@siswa.um.edu.my',password:'x',area:'Student Lounge',free:['Morning (8–12)']},
@@ -18,13 +21,101 @@ const S = {
     {id:'r5',name:'Meeting Room 1',type:'Meeting Room',level:3,block:'B',seats:10,features:'Projector · Video call',active:true},
     {id:'r6',name:'Meeting Room 2',type:'Meeting Room',level:3,block:'B',seats:8,features:'Projector · Whiteboard',active:true},
   ],
-  areas:[
-    {id:'a1',name:'Student Lounge',loc:'Block A · Level 1',cap:60,taken:35,upd:now()-2*M,live:null},
-    {id:'a2',name:'Faculty Cafe',loc:'Block B · Ground floor',cap:100,taken:86,upd:now()-1*M,live:null},
-    {id:'a3',name:'Open Study Area',loc:'Block B · Level 2',cap:50,taken:12,upd:now()-4*M,live:null},
-    {id:'a4',name:'Level 3 Foyer',loc:'Block B · Level 3',cap:40,taken:7,upd:now()-3*M,live:null},
+  areas: [
+    { id: 'a1', name: 'Student Lounge', loc: 'Block B · Level 1', cap: 60, rule: 'lounge', basePct: 55, live: null },
+    { id: 'a2', name: 'Open Study Area (Block B)', loc: 'Block B · Ground floor (Near DK1, DK2, Makmal 3–6)', cap: 80, rule: 'block_b_study', basePct: 25, live: null },
+    { id: 'a3', name: 'Open Study Area (Block A)', loc: 'Block A · Ground floor', cap: 50, rule: 'block_a_study', basePct: 22, live: null },
+    { id: 'a4', name: 'Faculty Cafe', loc: 'Block B · Ground floor', cap: 100, rule: 'cafe', basePct: 25, live: null }
   ],
   bookings:[], logs:[],
+
+  crowdConfig: {
+    breakfastStart: 7.5,  // 7:30 AM
+    breakfastEnd: 10.0,   // 10:00 AM
+    lunchStart: 12.0,     // 12:00 PM
+    lunchEnd: 14.5,       // 2:30 PM
+    nightStart: 19.0,     // 7:00 PM
+    nightEnd: 6.0,        // 6:00 AM
+    transitionMins: 30,   // +/- 30 mins before class starts & after class ends
+    simDay: null,         // null = real current day; 'Monday'..'Friday' = demo preview day
+    simHour: null         // null = real current clock; number (0-23.5) = demo preview hour
+  },
+
+  timetables: [
+    {
+      id: 'tt_dk1',
+      venue: 'Dewan Kuliah 1 (DK1)',
+      block: 'B',
+      updatedAt: now() - 2 * DAY,
+      lessons: [
+        { id: 'l1', day: 'Monday', start: 9, end: 11, course: 'WIA2001 Database', students: 120 },
+        { id: 'l2', day: 'Monday', start: 14, end: 16, course: 'WIA2006 Systems Analysis', students: 115 },
+        { id: 'l3', day: 'Tuesday', start: 10, end: 12, course: 'WIA1002 Data Structures', students: 130 },
+        { id: 'l4', day: 'Wednesday', start: 9, end: 11, course: 'WIA2007 Mobile App Dev', students: 110 },
+        { id: 'l5', day: 'Thursday', start: 11, end: 13, course: 'WIA1005 Computer Networks', students: 125 },
+        { id: 'l6', day: 'Friday', start: 9, end: 11, course: 'WIX2002 Project Management', students: 100 }
+      ]
+    },
+    {
+      id: 'tt_dk2',
+      venue: 'Dewan Kuliah 2 (DK2)',
+      block: 'B',
+      updatedAt: now() - 2 * DAY,
+      lessons: [
+        { id: 'l7', day: 'Monday', start: 11, end: 13, course: 'WIA1006 Machine Learning', students: 110 },
+        { id: 'l8', day: 'Tuesday', start: 14, end: 16, course: 'GIG1012 Falsafah', students: 140 },
+        { id: 'l9', day: 'Wednesday', start: 11, end: 13, course: 'WIA2001 Database', students: 105 },
+        { id: 'l10', day: 'Thursday', start: 9, end: 11, course: 'Discrete Mathematics', students: 120 },
+        { id: 'l11', day: 'Friday', start: 10, end: 12, course: 'Probability & Statistics', students: 95 }
+      ]
+    },
+    {
+      id: 'tt_mm3',
+      venue: 'Makmal Mikro 3',
+      block: 'B',
+      updatedAt: now() - DAY,
+      lessons: [
+        { id: 'l12', day: 'Monday', start: 10, end: 12, course: 'WIA2001 Lab', students: 40 },
+        { id: 'l13', day: 'Tuesday', start: 15, end: 17, course: 'WIA2007 Lab', students: 38 },
+        { id: 'l14', day: 'Thursday', start: 14, end: 16, course: 'WIA1002 Lab', students: 40 }
+      ]
+    },
+    {
+      id: 'tt_mm4',
+      venue: 'Makmal Mikro 4',
+      block: 'B',
+      updatedAt: now() - DAY,
+      lessons: [
+        { id: 'l15', day: 'Monday', start: 14, end: 16, course: 'WIA1006 Lab', students: 40 },
+        { id: 'l16', day: 'Wednesday', start: 14, end: 16, course: 'WIA2006 Lab', students: 36 },
+        { id: 'l17', day: 'Friday', start: 10, end: 12, course: 'Multimedia Lab', students: 35 }
+      ]
+    },
+    {
+      id: 'tt_mm5',
+      venue: 'Makmal Mikro 5',
+      block: 'B',
+      updatedAt: now() - DAY,
+      lessons: [
+        { id: 'l18', day: 'Tuesday', start: 9, end: 11, course: 'Computer Architecture Lab', students: 35 },
+        { id: 'l19', day: 'Thursday', start: 10, end: 12, course: 'Networking Lab', students: 35 }
+      ]
+    },
+    {
+      id: 'tt_mm6',
+      venue: 'Makmal Mikro 6',
+      block: 'B',
+      updatedAt: now() - DAY,
+      lessons: [
+        { id: 'l20', day: 'Wednesday', start: 9, end: 11, course: 'Programming Lab', students: 35 },
+        { id: 'l21', day: 'Thursday', start: 16, end: 18, course: 'Software Engineering Lab', students: 35 }
+      ]
+    }
+  ],
+
+  events: [
+    { id: 'ev1', name: 'UM Hackathon', areaId: 'a1', start: 19, end: 23, extraPct: 45 }
+  ],
 };
 const room = id => S.rooms.find(r => r.id === id);
 const userById = id => S.users.find(u => u.id === id);
@@ -70,7 +161,13 @@ function mkBooking(userId, roomId, start, end, status, extra={}) {
 const level = p => p < 40 ? 'quiet' : p <= 70 ? 'moderate' : 'busy';
 const LV = {quiet:'Quiet',moderate:'Moderate',busy:'Busy',empty:'Empty',packed:'Packed'};
 const liveActive = a => a.live && a.live.exp > now();
-const areaPct = a => Math.round(a.taken / a.cap * 100);
+const REPORT_CD = 10 * M; // 10-minute cooldown per student per area
+function reportWait(areaId) {
+  if (!S.user) return 0;
+  const last = S.reportCooldowns[`${S.user.id}_${areaId}`] || 0;
+  return Math.max(0, REPORT_CD - (now() - last));
+}
+const areaPct = a => calcAreaPrediction(a).pct;
 const ACTIVE = ['confirmed','checked-in'];
 function slotTaken(roomId, day, h) {
   const s = at(day,h), e = s+H;
@@ -98,4 +195,103 @@ function applyRules() {
   });
   S.areas.forEach(a => { if (a.live && a.live.exp <= t) { a.live = null; changed = true; } });
   return changed;
+}
+
+function getEvalDay() {
+  if (S.crowdConfig.simDay) return S.crowdConfig.simDay;
+  return new Date(now()).toLocaleDateString('en-US', { weekday: 'long' });
+}
+
+function getEvalHour() {
+  if (S.crowdConfig.simHour !== null && S.crowdConfig.simHour !== '') return Number(S.crowdConfig.simHour);
+  const d = new Date(now());
+  return d.getHours() + d.getMinutes() / 60;
+}
+
+// Flatten all lessons scheduled for the evaluated day (Monday - Friday)
+function getDayLessons(dayName) {
+  const list = [];
+  S.timetables.forEach(roomTt => {
+    (roomTt.lessons || []).forEach(l => {
+      if (l.day === dayName) list.push({ ...l, venue: roomTt.venue, block: roomTt.block });
+    });
+  });
+  return list;
+}
+
+function calcAreaPrediction(a) {
+  const cfg = S.crowdConfig;
+  const h = getEvalHour();
+  const dayName = getEvalDay();
+  const isNight = (h >= cfg.nightStart || h < cfg.nightEnd);
+  const transH = cfg.transitionMins / 60;
+  const dayLessons = getDayLessons(dayName);
+
+  // Check active special events on this area
+  const activeEv = S.events.find(ev => ev.areaId === a.id && h >= ev.start && h < ev.end);
+
+  // Night rule: 7:00 PM to 6:00 AM is Quiet unless an event is happening
+  if (isNight && !activeEv) {
+    return { pct: 12, reason: `Night hours (7 PM – 6 AM) · No active events` };
+  }
+
+  let pct = Number(a.basePct) || 20;
+  let reasons = [];
+
+  const activeRooms = S.bookings.filter(b => b.status === 'checked-in' || (b.status === 'confirmed' && b.start <= now() && b.end > now())).length;
+
+  if (a.rule === 'lounge') {
+    if (!dayLessons.length) {
+      pct = Math.max(15, a.basePct - 25);
+      reasons.push(`${dayName} · No scheduled classes`);
+    } else {
+      const activeClasses = dayLessons.filter(l => h >= l.start && h < l.end);
+      const totalStudents = dayLessons.reduce((sum, l) => sum + Number(l.students), 0) || 1;
+      const inClassRatio = activeClasses.reduce((sum, l) => sum + Number(l.students), 0) / totalStudents;
+      pct = Math.round(a.basePct + (1 - inClassRatio) * 32 + activeRooms * 3);
+      reasons.push(inClassRatio < 0.4 ? `${dayName} · Peak gap between classes` : `${dayName} · Moderate class session gap`);
+    }
+  }
+
+  else if (a.rule === 'block_b_study') {
+    const nearTransition = dayLessons.filter(l =>
+      (h >= l.start - transH && h <= l.start + 0.15) ||
+      (h >= l.end - 0.15 && h <= l.end + transH)
+    );
+    if (nearTransition.length) {
+      const venues = [...new Set(nearTransition.map(l => l.venue))];
+      const surge = nearTransition.reduce((sum, l) => sum + Math.round(Number(l.students) * 0.25), 0);
+      pct = Math.min(96, a.basePct + surge + activeRooms * 2);
+      reasons.push(`${dayName} · Class surge (${venues.join(', ')})`);
+    } else {
+      pct = a.basePct + activeRooms * 2;
+      reasons.push(`${dayName} · Classes in session / normal flow`);
+    }
+  }
+
+  else if (a.rule === 'block_a_study') {
+    const isGap = dayLessons.length > 0 && !dayLessons.some(l => h >= l.start && h < l.end);
+    pct = Math.min(62, Math.max(18, a.basePct + (isGap ? 22 : 5) + activeRooms * 2));
+    reasons.push(isGap ? `${dayName} · Between-class gap` : `${dayName} · Quiet study period`);
+  }
+
+  else if (a.rule === 'cafe') {
+    if (h >= cfg.breakfastStart && h <= cfg.breakfastEnd) {
+      pct = 84;
+      reasons.push('Breakfast peak hours');
+    } else if (h >= cfg.lunchStart && h <= cfg.lunchEnd) {
+      pct = 92;
+      reasons.push('Lunch peak hours');
+    } else {
+      pct = a.basePct + activeRooms * 2;
+      reasons.push('Off-peak dining hours');
+    }
+  }
+
+  if (activeEv) {
+    pct = Math.min(98, pct + Number(activeEv.extraPct));
+    reasons.push(`Event: ${activeEv.name}`);
+  }
+
+  return { pct: Math.min(100, Math.max(5, Math.round(pct))), reason: reasons.join(' · ') };
 }
